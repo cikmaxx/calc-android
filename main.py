@@ -1,5 +1,6 @@
 # Калькулятор с окном и кнопками (библиотека Kivy).
-# Работает и на ПК, и на телефоне в Pydroid 3 (нужно поставить kivy через Pip).
+# Кнопки с цифрами могут иметь фоном фотографии из папки photos рядом с main.py.
+# Работает и на ПК, и на телефоне (в том числе в виде отдельного .apk).
 
 import sys
 import os
@@ -15,7 +16,134 @@ from kivy.uix.button import Button
 from kivy.uix.label import Label
 from kivy.graphics import Color, Rectangle
 from kivy.core.window import Window
+from kivy.core.image import Image as CoreImage
 from kivy.utils import platform
+
+
+def find_photo_for_digit(digit):
+    """Ищет фото photos/<цифра>.jpg (или .png) рядом с этим файлом. Если нет — вернёт None."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    # На Android приложение лежит в папке ANDROID_APP_PATH — проверим и её на всякий случай
+    folders = [os.path.join(base_dir, "photos")]
+    android_path = os.environ.get("ANDROID_APP_PATH")
+    if android_path:
+        folders.append(os.path.join(android_path, "photos"))
+    for folder in folders:
+        for ext in (".jpg", ".jpeg", ".png", ".webp"):
+            p = os.path.join(folder, digit + ext)
+            if os.path.isfile(p):
+                return p
+    return None
+
+
+def _strip_border_image(group):
+    """Убирает стандартную рамку-фон кнопки из canvas (где бы она ни лежала), оставляя текст."""
+    for child in list(group.children):
+        if type(child).__name__ == "BorderImage":
+            group.remove(child)
+        elif hasattr(child, "children"):
+            _strip_border_image(child)
+
+
+def _cover_uv(texture, btn_w, btn_h, focus_y=0.40):
+    """
+    Считает, какую часть картинки показать, чтобы она заполнила кнопку целиком
+    без растягивания (как background-size: cover). focus_y — где искать центр сюжета
+    по вертикали (0.40 = чуть выше середины, чтобы не срезать головы/лица на портретах).
+    """
+    tw, th = texture.size
+    if btn_w <= 0 or btn_h <= 0 or tw <= 0 or th <= 0:
+        return (0.0, 0.0, 1.0, 1.0)
+    ta = tw / float(th)
+    ba = btn_w / float(btn_h)
+    if ta > ba:
+        uw = ba / ta
+        u0 = (1.0 - uw) / 2.0
+        return (u0, 0.0, u0 + uw, 1.0)
+    vh = ta / ba
+    top = focus_y - vh / 2.0
+    top = max(0.0, min(1.0 - vh, top))
+    return (0.0, top, 1.0, top + vh)
+
+
+def _uv_coords(texture, u0, v0, u1, v1):
+    """Переводит доли картинки (0..1) в координаты текстуры OpenGL с учётом её uvpos/uvsize."""
+    ux, uy = texture.uvpos
+    uw, uh = texture.uvsize
+    return [
+        ux + u0 * uw, uy + v0 * uh,
+        ux + u1 * uw, uy + v0 * uh,
+        ux + u1 * uw, uy + v1 * uh,
+        ux + u0 * uw, uy + v1 * uh,
+    ]
+
+
+class FotoButton(Button):
+    """Кнопка с фотографией на весь фон, яркой цифрой с тёмной обводкой и затемнением при нажатии."""
+
+    def __init__(self, photo_path=None, **kw):
+        super().__init__(**kw)
+        self._tex = None
+        self._shadows = []
+        if not photo_path:
+            return
+        tex = CoreImage(photo_path).texture
+        tex.min_filter = "linear"
+        tex.mag_filter = "linear"
+        try:
+            tex.wrap = "clamp_to_edge"
+        except Exception:
+            pass
+        self._tex = tex
+
+        # Убираем стандартный фон кнопки (иначе он накроет фотографию), белый текст оставляем
+        _strip_border_image(self.canvas)
+        self.background_normal = ""
+        self.background_down = ""
+        self.background_color = (1, 1, 1, 1)
+
+        with self.canvas.before:
+            self.fc = Color(1, 1, 1, 1)
+            self.fr = Rectangle(texture=self._tex, pos=self.pos, size=self.size)
+            Color(0, 0, 0, 0.82)
+            # 8 сдвинутых копий текста вокруг центра = аккуратная тёмная обводка цифры
+            for _ in range(8):
+                self._shadows.append(Rectangle(pos=(0, 0), size=(10, 10)))
+
+        self.bind(
+            pos=self._upd_foto,
+            size=self._upd_foto,
+            texture=self._upd_foto,
+            texture_size=self._upd_foto,
+            state=self._upd_state,
+        )
+        self._upd_foto()
+
+    def _upd_foto(self, *args):
+        self.fr.pos = self.pos
+        self.fr.size = self.size
+        u0, v0, u1, v1 = _cover_uv(self._tex, self.width, self.height)
+        self.fr.tex_coords = _uv_coords(self._tex, u0, v0, u1, v1)
+
+        # Обводка ставится ровно вокруг белой цифры по той же формуле, что и у Label
+        tw, th = self.texture_size
+        bx = int(self.center_x - tw / 2.)
+        by = int(self.center_y - th / 2.)
+        off = max(1.6, th * 0.065)
+        pts = [
+            (off, 0), (-off, 0), (0, off), (0, -off),
+            (off * 0.7, off * 0.7), (-off * 0.7, off * 0.7),
+            (off * 0.7, -off * 0.7), (-off * 0.7, -off * 0.7),
+        ]
+        for r, (dx, dy) in zip(self._shadows, pts):
+            r.texture = self.texture
+            r.pos = (bx + dx, by + dy)
+            r.size = (tw, th)
+
+    def _upd_state(self, *args):
+        # При нажатии фото слегка темнеет — видно, что кнопка нажата
+        k = 0.62 if self.state == "down" else 1.0
+        self.fc.rgba = (k, k, k, 1)
 
 
 def reschitat(a, op, b):
@@ -99,15 +227,31 @@ class CalcApp(App):
             ("±", (0.24, 0.26, 0.30, 1)), ("0", (0.24, 0.26, 0.30, 1)),
             (".", (0.24, 0.26, 0.30, 1)), ("=", (0.2, 0.7, 0.3, 1)),
         ]
+        self.knopki_po_tekstu = {}
         for tekst, tsvet in knopki:
-            b = Button(
-                text=tekst,
-                font_size="24sp",
-                background_normal="",  # убрать стандартную серую картинку, чтобы цвет был чистым
-                background_color=tsvet,
-            )
+            b = None
+            if tekst.isdigit():
+                photo_path = find_photo_for_digit(tekst)
+                if photo_path:
+                    try:
+                        b = FotoButton(
+                            photo_path=photo_path,
+                            text=tekst,
+                            font_size="26sp",
+                            bold=True,
+                        )
+                    except Exception:
+                        b = None  # если фото не загрузилось — ниже сделаем обычную кнопку
+            if b is None:
+                b = Button(
+                    text=tekst,
+                    font_size="24sp",
+                    background_normal="",  # убрать стандартную серую картинку, чтобы цвет был чистым
+                    background_color=tsvet,
+                )
             # При нажатии вызываем нашу функцию press
             b.bind(on_press=self.press)
+            self.knopki_po_tekstu[tekst] = b
             setka.add_widget(b)
 
         glavnaya.add_widget(setka)
