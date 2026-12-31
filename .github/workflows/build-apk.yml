@@ -45,7 +45,9 @@ jobs:
           path: |
             ~/.buildozer
             .buildozer
-          key: calc-buildozer-cache-v1
+          key: calc-buildozer-v2-${{ github.run_id }}
+          restore-keys: |
+            calc-buildozer-v2-
 
       - name: Install Buildozer 1.6.0 and Cython
         run: |
@@ -101,9 +103,6 @@ jobs:
               with open(path, "r", encoding="utf-8") as fh:
                   src = fh.read().replace("\r\n", "\n")
               marker = "--only-binary=:all: --ignore-installed --python-version "
-              if marker in src:
-                  print("p4a build.py already patched for Android wheel install")
-                  return
               old = (
                   "            shprint(sh.bash, '-c', (\n"
                   "                \"venv/bin/pip \" +\n"
@@ -120,12 +119,23 @@ jobs:
                   "                ctx.python_recipe.version + \" \" + _plat\n"
                   "            ), _env=copy.copy(env))"
               )
-              if old not in src:
-                  raise RuntimeError("Expected pip install block not found in p4a build.py")
-              src = src.replace(old, new, 1)
+              old_venv = "shprint(host_python, '-m', 'venv', 'venv')"
+              new_venv = "shprint(host_python, '-m', 'venv', '--clear', 'venv')"
+              changed = False
+              if old in src:
+                  src = src.replace(old, new, 1)
+                  changed = True
+              if old_venv in src:
+                  src = src.replace(old_venv, new_venv, 1)
+                  changed = True
+              if not changed:
+                  if marker in src and new_venv in src:
+                      print("p4a build.py already patched")
+                      return
+                  raise RuntimeError("Expected blocks not found in p4a build.py")
               with open(path, "w", encoding="utf-8", newline="\n") as fh:
                   fh.write(src)
-              print("Successfully patched p4a build.py to pass --platform to pip")
+              print("Successfully patched p4a build.py (pip --platform + clean venv --clear)")
 
           TargetAndroid._install_p4a = patched_install_p4a
           sys.argv = ["buildozer", "android", "debug"]
@@ -147,9 +157,10 @@ jobs:
 
       - name: Save build cache on failure for faster retry
         if: failure()
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: |
             ~/.buildozer
             .buildozer
-          key: calc-buildozer-cache-v1
+          key: calc-buildozer-v2-failed-${{ github.run_id }}
