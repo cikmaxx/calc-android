@@ -61,7 +61,9 @@ jobs:
           LANG: C.UTF-8
           LC_ALL: C.UTF-8
         run: |
-          export PATH="$HOME/bz-venv/bin:$PATH"
+          source "$HOME/bz-venv/bin/activate"
+          echo "VIRTUAL_ENV=$VIRTUAL_ENV"
+          which python
           which cython
           cython --version
           buildozer android debug
