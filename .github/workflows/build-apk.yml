@@ -1,0 +1,57 @@
+name: Build Calculator APK
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: calc-apk-build
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build APK with Buildozer
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            autoconf automake build-essential ccache cmake gettext git libffi-dev \
+            libltdl-dev libssl-dev libtool openjdk-17-jdk patch pkg-config \
+            python3-pip python3-setuptools python3-venv sudo unzip zip zlib1g-dev
+
+      - name: Install Buildozer 1.6.0
+        run: |
+          python3 -m venv "$HOME/bz-venv"
+          "$HOME/bz-venv/bin/pip" install --upgrade pip setuptools wheel
+          "$HOME/bz-venv/bin/pip" install "Cython<3.0" buildozer==1.6.0
+
+      - name: Build Android APK (Buildozer)
+        env:
+          APP_ANDROID_ACCEPT_SDK_LICENSE: "1"
+          BUILDOZER_WARN_ON_ROOT: "0"
+          LANG: C.UTF-8
+          LC_ALL: C.UTF-8
+        run: |
+          "$HOME/bz-venv/bin/buildozer" android debug
+
+      - name: Publish APK to Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ github.run_number }}"
+          APK_FILE=$(ls bin/*.apk | head -n 1)
+          echo "Publishing $APK_FILE as release $TAG"
+          gh release create "$TAG" "$APK_FILE" \
+            --target "${{ github.sha }}" \
+            --title "Калькулятор 1.0 ($TAG)" \
+            --notes "Установочный файл калькулятора для Android. Скачайте .apk прямо на телефон и откройте его, чтобы установить." \
+            --latest
