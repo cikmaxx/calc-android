@@ -90,10 +90,10 @@ jobs:
           python - <<'PYEOF'
           import os
           import sys
-          from buildozer.targets.android import AndroidTarget
+          from buildozer.targets.android import TargetAndroid
           from buildozer.scripts.client import main
 
-          orig_install_p4a = AndroidTarget._install_p4a
+          orig_install_p4a = TargetAndroid._install_p4a
 
           def patched_install_p4a(self):
               orig_install_p4a(self)
@@ -127,7 +127,7 @@ jobs:
                   fh.write(src)
               print("Successfully patched p4a build.py to pass --platform to pip")
 
-          AndroidTarget._install_p4a = patched_install_p4a
+          TargetAndroid._install_p4a = patched_install_p4a
           sys.argv = ["buildozer", "android", "debug"]
           main()
           PYEOF
