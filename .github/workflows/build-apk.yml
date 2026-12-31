@@ -54,6 +54,27 @@ jobs:
           "$HOME/bz-venv/bin/pip" install "Cython<3" "buildozer==1.6.0"
           ls -la "$HOME/bz-venv/bin/cython"
 
+      - name: Prepare stable Android SDK packages
+        run: |
+          SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$SDK_DIR/cmdline-tools"
+          if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            curl -4 -L --fail --retry 3 -o "$SDK_DIR/cmdline-tools.zip" "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+            rm -rf "$SDK_DIR/cmdline-tools/tmp" "$SDK_DIR/cmdline-tools/latest"
+            mkdir -p "$SDK_DIR/cmdline-tools/tmp"
+            unzip -q "$SDK_DIR/cmdline-tools.zip" -d "$SDK_DIR/cmdline-tools/tmp"
+            mv "$SDK_DIR/cmdline-tools/tmp/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
+            rm -rf "$SDK_DIR/cmdline-tools/tmp" "$SDK_DIR/cmdline-tools.zip"
+          fi
+          rm -rf "$SDK_DIR/tools"
+          ln -sfn "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/tools"
+          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          (for i in $(seq 1 200); do echo y; done) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null || true
+          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-33" "build-tools;34.0.0"
+          ls -la "$SDK_DIR"
+          ls -la "$SDK_DIR/build-tools"
+          ls -la "$SDK_DIR/platforms"
+
       - name: Build Android APK (Buildozer)
         env:
           APP_ANDROID_ACCEPT_SDK_LICENSE: "1"

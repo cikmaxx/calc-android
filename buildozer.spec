@@ -27,6 +27,8 @@ android.presplash_color = #212429
 # Рекомендованные версии python-for-android (NDK 28c подхватывается автоматически)
 android.api = 33
 android.minapi = 24
+android.skip_update = True
+android.accept_sdk_license = True
 
 # Один универсальный APK сразу для обеих архитектур ARM
 android.archs = arm64-v8a, armeabi-v7a
