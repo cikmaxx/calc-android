@@ -87,7 +87,50 @@ jobs:
           which python
           which cython
           cython --version
-          buildozer android debug
+          python - <<'PYEOF'
+          import os
+          import sys
+          from buildozer.targets.android import AndroidTarget
+          from buildozer.scripts.client import main
+
+          orig_install_p4a = AndroidTarget._install_p4a
+
+          def patched_install_p4a(self):
+              orig_install_p4a(self)
+              path = os.path.join(self.p4a_dir, "pythonforandroid", "build.py")
+              with open(path, "r", encoding="utf-8") as fh:
+                  src = fh.read().replace("\r\n", "\n")
+              marker = "--only-binary=:all: --ignore-installed --python-version "
+              if marker in src:
+                  print("p4a build.py already patched for Android wheel install")
+                  return
+              old = (
+                  "            shprint(sh.bash, '-c', (\n"
+                  "                \"venv/bin/pip \" +\n"
+                  "                \"install -v --target '{0}' --no-deps -r requirements.txt\"\n"
+                  "            ).format(ctx.get_site_packages_dir(arch).replace(\"'\", \"'\\\"'\\\"'\")),\n"
+                  "                    _env=copy.copy(env))"
+              )
+              new = (
+                  "            _plat = \" \".join(\"--platform=\" + t for t in PyProjectRecipe.get_wheel_platform_tags(arch.arch, ctx))\n"
+                  "            shprint(sh.bash, '-c', (\n"
+                  "                \"venv/bin/pip install -v --target '\" +\n"
+                  "                ctx.get_site_packages_dir(arch) +\n"
+                  "                \"' --no-deps -r requirements.txt --only-binary=:all: --ignore-installed --python-version \" +\n"
+                  "                ctx.python_recipe.version + \" \" + _plat\n"
+                  "            ), _env=copy.copy(env))"
+              )
+              if old not in src:
+                  raise RuntimeError("Expected pip install block not found in p4a build.py")
+              src = src.replace(old, new, 1)
+              with open(path, "w", encoding="utf-8", newline="\n") as fh:
+                  fh.write(src)
+              print("Successfully patched p4a build.py to pass --platform to pip")
+
+          AndroidTarget._install_p4a = patched_install_p4a
+          sys.argv = ["buildozer", "android", "debug"]
+          main()
+          PYEOF
 
       - name: Publish APK to Releases
         env:
@@ -101,3 +144,12 @@ jobs:
             --title "Калькулятор 1.0 ($TAG)" \
             --notes "Установочный файл калькулятора для Android. Скачайте .apk прямо на телефон и откройте его, чтобы установить." \
             --latest
+
+      - name: Save build cache on failure for faster retry
+        if: failure()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.buildozer
+            .buildozer
+          key: calc-buildozer-cache-v1
