@@ -20,19 +20,39 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
       - name: Install system packages
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             autoconf automake build-essential ccache cmake gettext git libffi-dev \
-            libltdl-dev libssl-dev libtool openjdk-17-jdk patch pkg-config \
-            python3-pip python3-setuptools python3-venv sudo unzip zip zlib1g-dev
+            libltdl-dev libssl-dev libtool patch pkg-config python3-dev \
+            python3-setuptools sudo unzip zip zlib1g-dev
 
-      - name: Install Buildozer 1.6.0
+      - name: Cache Buildozer and SDK/NDK
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.buildozer
+            .buildozer
+          key: calc-buildozer-cache-v1
+
+      - name: Install Buildozer 1.6.0 and Cython
         run: |
-          python3 -m venv "$HOME/bz-venv"
+          python -m venv "$HOME/bz-venv"
           "$HOME/bz-venv/bin/pip" install --upgrade pip setuptools wheel
-          "$HOME/bz-venv/bin/pip" install "Cython<3.0" buildozer==1.6.0
+          "$HOME/bz-venv/bin/pip" install "Cython<3" "buildozer==1.6.0"
+          ls -la "$HOME/bz-venv/bin/cython"
 
       - name: Build Android APK (Buildozer)
         env:
@@ -41,7 +61,10 @@ jobs:
           LANG: C.UTF-8
           LC_ALL: C.UTF-8
         run: |
-          "$HOME/bz-venv/bin/buildozer" android debug
+          export PATH="$HOME/bz-venv/bin:$PATH"
+          which cython
+          cython --version
+          buildozer android debug
 
       - name: Publish APK to Releases
         env:
